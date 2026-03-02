@@ -5,8 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=jarvis
-ExecStart=/home/jarvis/mullvad-wg-configs/wireproxy-launcher.sh
+ExecStart=%h/mullvad-wg-configs/wireproxy-launcher.sh
 Restart=on-failure
 RestartSec=10
 Environment=WIREPROXY_SOCKS_PORT=1080
@@ -20,4 +19,4 @@ StandardError=journal
 SyslogIdentifier=wireproxy-mullvad
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target

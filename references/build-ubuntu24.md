@@ -1,7 +1,6 @@
-# Building polymarket-cli on Ubuntu 22.04
+# Building polymarket-cli on Ubuntu 24.04
 
-The official release binaries require GLIBC ≥ 2.38, which is not available on Ubuntu 22.04 (ships GLIBC 2.35).
-Build from source instead using our patched fork with SOCKS5 proxy support.
+Build from source using our patched fork which adds SOCKS5 proxy support and gnosis-safe wallet derivation fix.
 
 ## Prerequisites
 

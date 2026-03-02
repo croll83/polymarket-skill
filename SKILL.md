@@ -33,7 +33,7 @@ Full trading and portfolio management for Polymarket prediction markets (Polygon
 
 ## Building & Updating the CLI
 
-The official release binaries require GLIBC ≥ 2.38 (Ubuntu 24+). On Ubuntu 22.04, build from our fork.
+We build from our fork which adds SOCKS5 proxy support and gnosis-safe wallet derivation fix.
 
 **First-time install:**
 ```bash
@@ -51,7 +51,7 @@ git clone -b feat/socks-proxy-support https://github.com/croll83/polymarket-cli.
 cd /tmp/polymarket-cli && cargo install --path . --force && rm -rf /tmp/polymarket-cli
 ```
 
-For full build docs (syncing with upstream, etc.) see `references/build-ubuntu22.md`.
+For full build docs (syncing with upstream, etc.) see `references/build-ubuntu24.md`.
 
 ## Authentication
 
@@ -59,15 +59,15 @@ For full build docs (syncing with upstream, etc.) see `references/build-ubuntu22
 - No wallet or private key needed. Just run the command.
 
 **For trading operations (place/cancel orders, check balances):**
-- Set `POLYMARKET_PRIVATE_KEY` environment variable.
-- Retrieve the wallet credential from the ontology (`type=Credential`, service containing "wallet"), then decrypt the referenced `.enc` file using the standard AES-256-CBC pattern.
+- The wallet private key is available as the `JARVIS_WALLET` environment variable (injected by TPM preboot).
+- Pass it to the CLI via `POLYMARKET_PRIVATE_KEY`:
 
 ```bash
 # Read-only — no key needed:
 polymarket -o json markets search "Bitcoin"
 
-# Trading — decrypt key from ontology, pass as env var:
-POLYMARKET_PRIVATE_KEY=0x... polymarket -o json clob balance --asset-type collateral
+# Trading — pass JARVIS_WALLET as POLYMARKET_PRIVATE_KEY:
+POLYMARKET_PRIVATE_KEY=$JARVIS_WALLET polymarket -o json clob balance --asset-type collateral
 ```
 
 ## Proxy
@@ -76,9 +76,9 @@ The SOCKS5 proxy URL is configured in `~/.config/polymarket/config.json` and app
 
 If commands fail with connection/geoblock errors, check the proxy service:
 ```bash
-systemctl status wireproxy-mullvad
+systemctl --user status wireproxy-mullvad
 # Restart if needed:
-sudo systemctl restart wireproxy-mullvad
+systemctl --user restart wireproxy-mullvad
 ```
 
 ## Output Format
@@ -98,20 +98,20 @@ Parse JSON and format results for chat display. Use `-o table` only if the user 
 
 **List active markets (by volume):**
 ```bash
-polymarket -o json markets list --active true --order volume_num --limit 10
+polymarket -o json markets list --active true --order volume --limit 10
 ```
 
 **List active markets (by liquidity):**
 ```bash
-polymarket -o json markets list --active true --order liquidity_num --limit 10
+polymarket -o json markets list --active true --order liquidity --limit 10
 ```
 
 **Sort ascending (lowest first):**
 ```bash
-polymarket -o json markets list --active true --order volume_num --ascending --limit 10
+polymarket -o json markets list --active true --order volume --ascending --limit 10
 ```
 
-**Available `--order` fields:** `volume_num`, `liquidity_num` (default sort: descending; add `--ascending` to reverse).
+**Available `--order` fields:** `volume`, `liquidity` (default: descending; add `--ascending` to reverse).
 
 **Search markets by keyword:**
 ```bash
@@ -154,7 +154,7 @@ polymarket -o json data price-history <TOKEN_ID> --interval 1d
 
 **Check balance (USDC on Polygon):**
 ```bash
-POLYMARKET_PRIVATE_KEY=0x... polymarket -o json clob balance --asset-type collateral
+POLYMARKET_PRIVATE_KEY=$JARVIS_WALLET polymarket -o json clob balance --asset-type collateral
 ```
 
 **View open positions:**
@@ -164,12 +164,12 @@ polymarket -o json data positions <WALLET_ADDRESS>
 
 **View open orders:**
 ```bash
-POLYMARKET_PRIVATE_KEY=0x... polymarket -o json clob orders
+POLYMARKET_PRIVATE_KEY=$JARVIS_WALLET polymarket -o json clob orders
 ```
 
 **View trade history:**
 ```bash
-POLYMARKET_PRIVATE_KEY=0x... polymarket -o json clob trades
+POLYMARKET_PRIVATE_KEY=$JARVIS_WALLET polymarket -o json clob trades
 ```
 
 ### Trading Operations
@@ -177,44 +177,64 @@ POLYMARKET_PRIVATE_KEY=0x... polymarket -o json clob trades
 **Market order (fill-or-kill):**
 ```bash
 # Buy YES outcome for $10
-POLYMARKET_PRIVATE_KEY=0x... polymarket -o json clob market-order \
+POLYMARKET_PRIVATE_KEY=$JARVIS_WALLET polymarket -o json clob market-order \
   --token <TOKEN_ID> --side buy --amount 10
 
 # Sell position
-POLYMARKET_PRIVATE_KEY=0x... polymarket -o json clob market-order \
+POLYMARKET_PRIVATE_KEY=$JARVIS_WALLET polymarket -o json clob market-order \
   --token <TOKEN_ID> --side sell --amount 10
 ```
 
 **Limit order (good-til-cancelled):**
 ```bash
 # Buy 20 shares at $0.65
-POLYMARKET_PRIVATE_KEY=0x... polymarket -o json clob limit-order \
+POLYMARKET_PRIVATE_KEY=$JARVIS_WALLET polymarket -o json clob limit-order \
   --token <TOKEN_ID> --side buy --price 0.65 --size 20
 
 # Sell 15 shares at $0.80
-POLYMARKET_PRIVATE_KEY=0x... polymarket -o json clob limit-order \
+POLYMARKET_PRIVATE_KEY=$JARVIS_WALLET polymarket -o json clob limit-order \
   --token <TOKEN_ID> --side sell --price 0.80 --size 15
 ```
 
 **Cancel orders:**
 ```bash
 # Cancel specific order
-POLYMARKET_PRIVATE_KEY=0x... polymarket -o json clob cancel <ORDER_ID>
+POLYMARKET_PRIVATE_KEY=$JARVIS_WALLET polymarket -o json clob cancel <ORDER_ID>
 
 # Cancel all open orders
-POLYMARKET_PRIVATE_KEY=0x... polymarket -o json clob cancel-all
+POLYMARKET_PRIVATE_KEY=$JARVIS_WALLET polymarket -o json clob cancel-all
 ```
 
 ### On-Chain Operations (no proxy needed — RPC is not geoblocked)
 
 **Approve contracts (first-time setup):**
 ```bash
-POLYMARKET_PRIVATE_KEY=0x... polymarket approve set
+POLYMARKET_PRIVATE_KEY=$JARVIS_WALLET polymarket approve set
 ```
 
 **Redeem winnings after market resolution:**
+
+First, determine if the market is a NegRisk market by checking the CLOB API:
 ```bash
-POLYMARKET_PRIVATE_KEY=0x... polymarket -o json clob redeem <CONDITION_ID>
+polymarket -o json clob market <CONDITION_ID>
+```
+Look for `"neg_risk": true` in the response.
+
+**Standard markets (neg_risk is false or absent):**
+```bash
+POLYMARKET_PRIVATE_KEY=$JARVIS_WALLET polymarket -o json ctf redeem --condition <CONDITION_ID>
+```
+
+**NegRisk markets (neg_risk is true):**
+NegRisk markets MUST be redeemed via the NegRisk adapter. Using `ctf redeem` on a NegRisk market will succeed on-chain but produce payout=0.
+```bash
+# First check position size — look at your token balance for this market
+polymarket -o json data positions <TRADING_WALLET_ADDRESS>
+
+# Then redeem: amounts are comma-separated per outcome in USDC (YES amount, NO amount)
+# Example: you hold 10 USDC worth of YES tokens → amounts "10,0"
+POLYMARKET_PRIVATE_KEY=$JARVIS_WALLET polymarket -o json ctf redeem-neg-risk \
+  --condition <CONDITION_ID> --amounts "<YES_AMOUNT>,<NO_AMOUNT>"
 ```
 
 ## Safety Guidelines
@@ -241,8 +261,8 @@ POLYMARKET_PRIVATE_KEY=0x... polymarket -o json clob redeem <CONDITION_ID>
 - "Insufficient balance" → need more USDC, deposit via bridge
 - "Insufficient allowance" → run `polymarket approve set`
 - "Order too small" → minimum order size applies
-- "Geoblocked" / connection errors → check `systemctl status wireproxy-mullvad`, restart if needed
-- "error sending request" → proxy may be down, try `sudo systemctl restart wireproxy-mullvad`
+- "Geoblocked" / connection errors → check `systemctl --user status wireproxy-mullvad`, restart if needed
+- "error sending request" → proxy may be down, try `systemctl --user restart wireproxy-mullvad`
 
 **When errors occur:**
 - Show the error message to the user
@@ -252,7 +272,7 @@ POLYMARKET_PRIVATE_KEY=0x... polymarket -o json clob redeem <CONDITION_ID>
 ## Workflow Examples
 
 **"What are the top prediction markets right now?"**
-1. `polymarket -o json markets list --active true --order volume_num --limit 10`
+1. `polymarket -o json markets list --active true --order volume --limit 10`
 2. Format: title, current YES price (= probability), volume, end date
 
 **"What's the probability of X happening?"**
@@ -280,7 +300,7 @@ The CLI does not have a deposit command. To add funds to the CLOB:
 1. Get the deposit address: `polymarket -o json wallet show` → use the `trading_wallet` address from the JSON output
 2. Send USDC.e (on Polygon) to that trading wallet address
 3. Polymarket automatically credits the CLOB balance within ~1 minute
-4. Verify: `POLYMARKET_PRIVATE_KEY=0x... polymarket -o json clob balance --asset-type collateral`
+4. Verify: `POLYMARKET_PRIVATE_KEY=$JARVIS_WALLET polymarket -o json clob balance --asset-type collateral`
 
 ## Infrastructure
 
